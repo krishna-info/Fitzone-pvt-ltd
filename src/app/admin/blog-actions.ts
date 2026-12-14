@@ -4,10 +4,17 @@ import { getDb, getBucket } from '@/lib/db';
 import { getUser } from '@/lib/auth';
 import { revalidatePath } from 'next/cache';
 
+const OPTIONAL_POSTS_COLUMNS: Array<{ name: string; definition: string }> = [
+  { name: 'author_slug', definition: 'TEXT' },
+  { name: 'promo_product_slug', definition: 'TEXT' },
+  { name: 'promo_category_slug', definition: 'TEXT' },
+  { name: 'updated_at', definition: 'DATETIME DEFAULT CURRENT_TIMESTAMP' },
+];
+
 async function requireAdmin(): Promise<{ error?: string }> {
   const session = await getUser();
   const role = (session?.user as { role?: string } | undefined)?.role;
-  if (!session?.user || (role && role !== 'admin')) {
+  if (!session?.user || role !== 'admin') {
     return { error: 'Unauthorized: admin access required.' };
   }
   return {};
@@ -33,6 +40,39 @@ function revalidateBlogPaths(slug?: string | null, previousSlug?: string | null)
   if (previousSlug && previousSlug !== slug) {
     revalidatePath(`/article/${previousSlug}`);
   }
+}
+
+/**
+ * Inspect live `posts` table columns and auto-add any missing optional columns
+ * so D1 databases created before schema updates never fail with SQLITE_ERROR.
+ */
+async function ensurePostsColumns(db: NonNullable<ReturnType<typeof getDb>>): Promise<Set<string>> {
+  const columns = new Set<string>();
+
+  try {
+    const { results } = await db.prepare('PRAGMA table_info(posts)').all();
+    for (const row of results || []) {
+      const name = (row as { name?: string }).name;
+      if (name) columns.add(name);
+    }
+  } catch (err) {
+    console.error('Failed to inspect posts table schema:', err);
+    return columns;
+  }
+
+  for (const col of OPTIONAL_POSTS_COLUMNS) {
+    if (!columns.has(col.name)) {
+      try {
+        await db.prepare(`ALTER TABLE posts ADD COLUMN ${col.name} ${col.definition}`).run();
+        columns.add(col.name);
+      } catch (err) {
+        // Non-fatal: if ALTER fails (e.g., concurrent migration), column stays excluded from writes
+        console.warn(`Could not auto-add column posts.${col.name}:`, err);
+      }
+    }
+  }
+
+  return columns;
 }
 
 export async function upsertPost(formData: FormData) {
@@ -101,6 +141,30 @@ export async function upsertPost(formData: FormData) {
   let previousSlug: string | null = null;
 
   try {
+    const availableColumns = await ensurePostsColumns(db);
+
+    const fieldValues: Record<string, string | number | null> = {
+      title,
+      slug,
+      excerpt,
+      content,
+      image: imageUrl,
+      category,
+      author_name,
+      author_role,
+      author_avatar,
+      author_slug,
+      promo_product_slug,
+      promo_category_slug,
+      is_published,
+      published_at,
+      updated_at: nowIso,
+    };
+
+    const activeEntries = Object.entries(fieldValues).filter(([col]) =>
+      availableColumns.size === 0 ? true : availableColumns.has(col)
+    );
+
     if (isUpdate) {
       const existingPost = await db
         .prepare('SELECT slug FROM posts WHERE id = ?')
@@ -108,62 +172,21 @@ export async function upsertPost(formData: FormData) {
         .first();
       previousSlug = (existingPost as { slug?: string } | null)?.slug || null;
 
+      const setClause = activeEntries.map(([col]) => `${col} = ?`).join(', ');
+      const values = activeEntries.map(([, val]) => val);
+
       await db
-        .prepare(
-          `UPDATE posts SET 
-            title = ?, slug = ?, excerpt = ?, content = ?, image = ?, 
-            category = ?, author_name = ?, author_role = ?, author_avatar = ?, author_slug = ?,
-            promo_product_slug = ?, promo_category_slug = ?,
-            is_published = ?, published_at = ?, updated_at = ?
-          WHERE id = ?`
-        )
-        .bind(
-          title,
-          slug,
-          excerpt,
-          content,
-          imageUrl,
-          category,
-          author_name,
-          author_role,
-          author_avatar,
-          author_slug,
-          promo_product_slug,
-          promo_category_slug,
-          is_published,
-          published_at,
-          nowIso,
-          id
-        )
+        .prepare(`UPDATE posts SET ${setClause} WHERE id = ?`)
+        .bind(...values, id)
         .run();
     } else {
+      const insertCols = ['id', ...activeEntries.map(([col]) => col)];
+      const placeholders = insertCols.map(() => '?').join(', ');
+      const values = [id, ...activeEntries.map(([, val]) => val)];
+
       await db
-        .prepare(
-          `INSERT INTO posts (
-            id, title, slug, excerpt, content, image, 
-            category, author_name, author_role, author_avatar, author_slug,
-            promo_product_slug, promo_category_slug,
-            is_published, published_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .bind(
-          id,
-          title,
-          slug,
-          excerpt,
-          content,
-          imageUrl,
-          category,
-          author_name,
-          author_role,
-          author_avatar,
-          author_slug,
-          promo_product_slug,
-          promo_category_slug,
-          is_published,
-          published_at,
-          nowIso
-        )
+        .prepare(`INSERT INTO posts (${insertCols.join(', ')}) VALUES (${placeholders})`)
+        .bind(...values)
         .run();
     }
   } catch (error: any) {
@@ -233,16 +256,24 @@ export async function togglePostStatus(id: string, is_published: boolean) {
 
   let postSlug: string | null = null;
   try {
+    const availableColumns = await ensurePostsColumns(db);
     const existingPost = await db
       .prepare('SELECT slug FROM posts WHERE id = ?')
       .bind(id)
       .first();
     postSlug = (existingPost as { slug?: string } | null)?.slug || null;
 
-    await db
-      .prepare('UPDATE posts SET is_published = ?, updated_at = ? WHERE id = ?')
-      .bind(is_published ? 1 : 0, new Date().toISOString(), id)
-      .run();
+    if (availableColumns.size === 0 || availableColumns.has('updated_at')) {
+      await db
+        .prepare('UPDATE posts SET is_published = ?, updated_at = ? WHERE id = ?')
+        .bind(is_published ? 1 : 0, new Date().toISOString(), id)
+        .run();
+    } else {
+      await db
+        .prepare('UPDATE posts SET is_published = ? WHERE id = ?')
+        .bind(is_published ? 1 : 0, id)
+        .run();
+    }
   } catch (error: any) {
     console.error('Error toggling post status:', error);
     return { error: error?.message || 'Failed to update status.' };

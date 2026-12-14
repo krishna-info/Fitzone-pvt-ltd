@@ -39,6 +39,7 @@ export function PostFormModal({ post }: PostFormProps) {
   const [availableProducts, setAvailableProducts] = useState<Pick<ProductType, 'slug' | 'name' | 'category'>[]>([]);
   const [manualUrl, setManualUrl] = useState<string>(post?.image || '');
   const [filePreview, setFilePreview] = useState<string | null>(null);
+  const [promoProductSlug, setPromoProductSlug] = useState<string>(post?.promo_product_slug || '');
   const isEdit = !!post;
 
   // Fetch products for promotion dropdown
@@ -296,7 +297,8 @@ export function PostFormModal({ post }: PostFormProps) {
               <label className="text-xs font-bold text-brand-dark uppercase tracking-widest">Promo Product</label>
               <select
                 name="promo_product_slug"
-                defaultValue={post?.promo_product_slug || ''}
+                value={promoProductSlug}
+                onChange={(e) => setPromoProductSlug(e.target.value)}
                 className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:ring-2 focus:ring-brand-primary outline-none text-sm bg-white"
               >
                 <option value="">None (Auto-match)</option>
