@@ -17,11 +17,14 @@ interface Post {
   image?: string;
   excerpt?: string;
   content?: string;
-  is_published?: boolean;
+  is_published?: boolean | number;
   published_at?: string;
+  created_at?: string;
+  updated_at?: string;
   author_name?: string;
   author_role?: string;
   author_avatar?: string;
+  author_slug?: string;
   promo_product_slug?: string;
   promo_category_slug?: string;
 }
@@ -100,6 +103,21 @@ export function PostFormModal({ post }: PostFormProps) {
       }
     >
       <form onSubmit={handleSubmit} className="space-y-4 max-h-[70vh] overflow-y-auto pr-2 scrollbar-hide">
+        {isEdit && post?.id && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-gray-50 border border-gray-100 text-[11px] text-brand-muted">
+            <span className="font-mono truncate max-w-[260px]" title={post.id}>
+              ID: {post.id}
+            </span>
+            <div className="flex items-center gap-4">
+              {post.created_at && (
+                <span>Created: {new Date(post.created_at).toLocaleDateString('en-IN')}</span>
+              )}
+              {post.updated_at && (
+                <span>Updated: {new Date(post.updated_at).toLocaleDateString('en-IN')}</span>
+              )}
+            </div>
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-4">
           <div className="space-y-2">
             <label className="text-xs font-bold text-brand-dark uppercase tracking-widest">Title</label>
@@ -136,7 +154,7 @@ export function PostFormModal({ post }: PostFormProps) {
             <label className="text-xs font-bold text-brand-dark uppercase tracking-widest">Status</label>
             <select
               name="is_published"
-              defaultValue={String(post?.is_published ?? true)}
+              defaultValue={post ? String(Boolean(post.is_published)) : 'true'}
               className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:ring-2 focus:ring-brand-primary outline-none text-sm bg-white"
             >
               <option value="true">Published</option>
@@ -233,13 +251,22 @@ export function PostFormModal({ post }: PostFormProps) {
 
         <div className="pt-4 border-t border-gray-100 mt-6 space-y-4">
           <h4 className="text-xs font-black text-brand-muted uppercase tracking-widest">Author Details</h4>
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <label className="text-xs font-bold text-brand-dark uppercase tracking-widest">Author Name</label>
               <input
                 name="author_name"
                 required
                 defaultValue={post?.author_name || 'Admin'}
+                className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:ring-2 focus:ring-brand-primary outline-none text-sm"
+              />
+            </div>
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-brand-dark uppercase tracking-widest">Author Slug</label>
+              <input
+                name="author_slug"
+                defaultValue={post?.author_slug || ''}
+                placeholder="Leave empty to auto-generate"
                 className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:ring-2 focus:ring-brand-primary outline-none text-sm"
               />
             </div>
@@ -258,6 +285,42 @@ export function PostFormModal({ post }: PostFormProps) {
                 defaultValue={post?.author_avatar || ''}
                 className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:ring-2 focus:ring-brand-primary outline-none text-sm"
               />
+            </div>
+          </div>
+        </div>
+
+        <div className="pt-4 border-t border-gray-100 mt-6 space-y-4">
+          <h4 className="text-xs font-black text-brand-muted uppercase tracking-widest">Product Promotion (Native Ad)</h4>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-brand-dark uppercase tracking-widest">Promo Product</label>
+              <select
+                name="promo_product_slug"
+                defaultValue={post?.promo_product_slug || ''}
+                className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:ring-2 focus:ring-brand-primary outline-none text-sm bg-white"
+              >
+                <option value="">None (Auto-match)</option>
+                {availableProducts.map((prod) => (
+                  <option key={prod.slug} value={prod.slug}>
+                    {prod.name} ({prod.category})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-brand-dark uppercase tracking-widest">Promo Category</label>
+              <select
+                name="promo_category_slug"
+                defaultValue={post?.promo_category_slug || ''}
+                className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:ring-2 focus:ring-brand-primary outline-none text-sm bg-white"
+              >
+                <option value="">None (Auto-match)</option>
+                {PRODUCT_CATEGORIES.map((cat) => (
+                  <option key={cat.slug} value={cat.slug}>
+                    {cat.name}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
         </div>
