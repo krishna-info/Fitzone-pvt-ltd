@@ -89,7 +89,7 @@ export async function deletePost(id: string) {
     return { error: error.message };
   }
 
-  revalidatePath('/blog');
+  revalidatePath('/article');
   revalidatePath('/admin/blog');
 
   return { success: true };
@@ -116,7 +116,7 @@ export async function togglePostStatus(id: string, is_published: boolean) {
     return { error: error.message };
   }
 
-  revalidatePath('/blog');
+  revalidatePath('/article');
   revalidatePath('/admin/blog');
 
   return { success: true };
